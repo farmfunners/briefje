@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Geheim kaartje</title>
+<style>
+  :root{--bg:#f6f1ea;--card:#fffdf9;--ink:#2b2622;--muted:#7a6f66;--accent:#b4533c;--accent-dark:#963f2b;--line:#e6ddd2}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:Georgia,"Times New Roman",serif;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:40px 16px}
+  main{width:100%;max-width:560px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:30px 28px;box-shadow:0 12px 32px rgba(70,45,20,.08)}
+  h1{font-weight:normal;font-size:1.75rem;margin:0 0 8px;line-height:1.25}
+  .sub{color:var(--muted);margin:0 0 20px;font-family:system-ui,sans-serif;font-size:.95rem;line-height:1.55}
+  label{display:block;font-family:system-ui,sans-serif;font-size:.85rem;font-weight:600;margin:20px 0 6px}
+  .opt{font-weight:normal;color:var(--muted)}
+  input,textarea{width:100%;font:inherit;font-size:1.05rem;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink)}
+  textarea{min-height:140px;resize:vertical;line-height:1.5}
+  input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .help{font-family:system-ui,sans-serif;font-size:.8rem;color:var(--muted);margin-top:5px;line-height:1.45}
+  button{font-family:system-ui,sans-serif;font-size:1rem;font-weight:600;border:0;border-radius:9px;padding:12px 20px;background:var(--accent);color:#fff;cursor:pointer}
+  button:hover{background:var(--accent-dark)}
+  button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+  button.ghost:hover{background:#f7ebe6}
+  button:disabled{opacity:.6;cursor:progress}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}
+  .status{font-family:system-ui,sans-serif;font-size:.92rem;margin-top:14px;min-height:1.3em}
+  .err{color:#a23a2a}
+  .hidden{display:none!important}
+  .seal{font-size:2.6rem;text-align:center;margin-bottom:6px}
+  .question{font-size:1.35rem;text-align:center;margin:6px 0 4px;line-height:1.4}
+  .unlock .sub{text-align:center}
+  .hintbox{font-family:system-ui,sans-serif;font-size:.9rem;color:var(--muted);background:#f8f2ea;border-radius:8px;padding:10px 12px;margin-top:12px}
+  .linkbtn{background:none;border:0;padding:0;color:var(--accent);font-size:.88rem;text-decoration:underline;cursor:pointer;font-weight:normal}
+  .linkbtn:hover{background:none;color:var(--accent-dark)}
+  .message{white-space:pre-wrap;font-size:1.2rem;line-height:1.65;padding:6px 2px;animation:reveal .9s ease}
+  @keyframes reveal{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .result{margin-top:28px;border-top:1px dashed var(--line);padding-top:24px}
+  .qrwrap{display:flex;justify-content:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}
+  canvas{max-width:100%;height:auto;image-rendering:pixelated}
+  .facts{font-family:system-ui,sans-serif;font-size:.88rem;line-height:1.55;margin-top:14px}
+  .facts b{font-weight:600}
+  .warn{color:#8a5a00}
+  footer{font-family:system-ui,sans-serif;font-size:.78rem;color:var(--muted);text-align:center;margin-top:18px;line-height:1.5}
+</style>
+</head>
+<body>
+<main>
+
+  <!-- ============ ONTGRENDELEN (als er iets na # staat) ============ -->
+  <section id="unlockView" class="card unlock hidden">
+    <div class="seal" id="seal" aria-hidden="true">💌</div>
+    <div id="lockedPart">
+      <p class="sub">Er staat een boodschap voor je klaar. Beantwoord de vraag om ze te openen.</p>
+      <div class="question" id="qText"></div>
+      <form id="unlockForm" autocomplete="off">
+        <label for="answer">Jouw antwoord</label>
+        <input id="answer" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+        <div class="help">Hoofdletters, accenten, spaties en leestekens maken niet uit.</div>
+        <div class="row"><button id="unlockBtn" type="submit">Openen</button></div>
+      </form>
+      <div class="status" id="unlockStatus" role="status"></div>
+      <div id="hintArea" class="hidden">
+        <button class="linkbtn" id="hintBtn" type="button">Toon een hint</button>
+        <div class="hintbox hidden" id="hintText"></div>
+      </div>
+    </div>
+    <div id="openPart" class="hidden">
+      <div class="message" id="messageText"></div>
+    </div>
+  </section>
+
+  <!-- ============ MAKEN (als er niets na # staat) ============ -->
+  <section id="makeView" class="card hidden">
+    <h1>Maak een geheim kaartje</h1>
+    <p class="sub">Je boodschap wordt hier in je browser versleuteld. Ze wordt nergens naartoe gestuurd. Alleen wie het antwoord op je vraag kent, kan ze lezen.</p>
+
+    <form id="makeForm" autocomplete="off">
+      <label for="mMessage">Je boodschap</label>
+      <textarea id="mMessage" required></textarea>
+      <div class="help" id="mCount"></div>
+
+      <label for="mQuestion">De vraag</label>
+      <input id="mQuestion" type="text" required placeholder="bv. Waar aten we onze eerste pizza?">
+      <div class="help">De vraag staat leesbaar op het kaartje en op de pagina. Verklap het antwoord dus niet.</div>
+
+      <label for="mAnswers">Het antwoord <span class="opt">(één per regel als je meerdere antwoorden wilt laten werken)</span></label>
+      <textarea id="mAnswers" style="min-height:80px" required placeholder="Pizzeria Roma&#10;Roma"></textarea>
+      <div class="help">Kies iets wat alleen de ontvanger weet en wat niet online op te zoeken is. Hoe specifieker, hoe veiliger.</div>
+
+      <label for="mHint">Hint <span class="opt">(optioneel, iedereen kan die zien)</span></label>
+      <input id="mHint" type="text">
+
+      <label for="mBase">Adres van je site</label>
+      <input id="mBase" type="url" required placeholder="https://jouwnaam.github.io/kaartje/">
+      <div class="help">Het webadres waar deze pagina online staat. Op de site zelf wordt dit automatisch ingevuld.</div>
+
+      <div class="row"><button id="makeBtn" type="submit">Versleutel en maak QR-code</button></div>
+      <div class="status" id="makeStatus" role="status"></div>
+    </form>
+
+    <div id="result" class="result hidden">
+      <div class="qrwrap"><canvas id="qr"></canvas></div>
+      <div class="facts" id="facts"></div>
+      <div class="row">
+        <button id="dlPng" type="button">Download PNG</button>
+        <button id="dlSvg" type="button" class="ghost">Download SVG (scherpst voor drukwerk)</button>
+      </div>
+      <label for="outLink">De link</label>
+      <input id="outLink" type="text" readonly>
+      <div class="row">
+        <button id="copyBtn" type="button" class="ghost">Kopieer link</button>
+        <button id="testBtn" type="button" class="ghost">Test de link</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>Versleuteld met AES-256-GCM in je browser. De boodschap zit in de link zelf en wordt nooit naar een server gestuurd.</footer>
+</main>
+
+<script>
+"use strict";
+/* =====================================================================
+   VERSLEUTELING
+   Formaat van de link na '#': base64url van
+   [1 versie][1 aantal antwoorden][2 lengte meta][meta JSON {q,h}]
+   [16 salt][per antwoord: 12 iv + 48 versleutelde sleutel][12 iv][boodschap]
+   ===================================================================== */
+const ITERATIONS = 300000;
+const te = new TextEncoder(), td = new TextDecoder();
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+
+function normalizeAnswer(s){
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+function concat(...parts){
+  const out = new Uint8Array(parts.reduce((n,p)=>n+p.length,0)); let o=0;
+  for(const p of parts){ out.set(p,o); o+=p.length; } return out;
+}
+function b64u(bytes){
+  let s=""; for(let i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function unb64u(s){
+  s=s.replace(/-/g,"+").replace(/_/g,"/"); while(s.length%4) s+="=";
+  const bin=atob(s); const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i); return out;
+}
+async function keyFromAnswer(answer, salt, usage){
+  const base = await crypto.subtle.importKey("raw", te.encode(normalizeAnswer(answer)), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:ITERATIONS, hash:"SHA-256"},
+    base, {name:"AES-GCM", length:256}, false, usage);
+}
+
+async function seal(message, question, hint, answers){
+  const meta = te.encode(JSON.stringify(hint ? {q:question, h:hint} : {q:question}));
+  if(meta.length > 65535) throw new Error("Vraag of hint is te lang.");
+  const contentKey = rnd(32);
+  const ck = await crypto.subtle.importKey("raw", contentKey, "AES-GCM", false, ["encrypt"]);
+  const iv = rnd(12);
+  // de vraag en hint worden meegewogen (AAD): wie ze aanpast, breekt de boodschap
+  const body = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv, additionalData:meta}, ck, te.encode(message)));
+  const salt = rnd(16);
+  const slots = [];
+  for(const a of answers){
+    const k = await keyFromAnswer(a, salt, ["encrypt"]);
+    const wiv = rnd(12);
+    slots.push(wiv, new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv:wiv}, k, contentKey)));
+  }
+  const head = new Uint8Array([1, answers.length, meta.length>>8, meta.length&255]);
+  return b64u(concat(head, meta, salt, ...slots, iv, body));
+}
+
+function parsePayload(str){
+  const b = unb64u(str);
+  if(b[0] !== 1) throw new Error("Onbekende versie");
+  const n = b[1], mlen = (b[2]<<8)|b[3];
+  let o = 4;
+  const meta = b.slice(o, o+mlen); o += mlen;
+  const salt = b.slice(o, o+16); o += 16;
+  const slots = [];
+  for(let i=0;i<n;i++){ slots.push({iv:b.slice(o,o+12), key:b.slice(o+12,o+60)}); o += 60; }
+  const iv = b.slice(o, o+12); o += 12;
+  const body = b.slice(o);
+  if(!body.length) throw new Error("Link is onvolledig");
+  return {info:JSON.parse(td.decode(meta)), meta, salt, slots, iv, body};
+}
+
+async function open(p, answer){
+  const k = await keyFromAnswer(answer, p.salt, ["decrypt"]);
+  for(const s of p.slots){
+    let contentKey;
+    try { contentKey = await crypto.subtle.decrypt({name:"AES-GCM", iv:s.iv}, k, s.key); }
+    catch(e){ continue; }   // fout antwoord voor dit vakje
+    const ck = await crypto.subtle.importKey("raw", contentKey, "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({name:"AES-GCM", iv:p.iv, additionalData:p.meta}, ck, p.body);
+    return td.decode(plain);
+  }
+  return null;
+}
+
+/* =====================================================================
+   QR-CODE (byte-modus, versie 1-40)
+   Gebaseerd op het algoritme van Project Nayuki's QR Code generator (MIT).
+   ===================================================================== */
+const QR = (() => {
+  const ECC = {
+    L:[-1,7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    M:[-1,10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28],
+    Q:[-1,13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30],
+    H:[-1,17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30]};
+  const BLK = {
+    L:[-1,1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25],
+    M:[-1,1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49],
+    Q:[-1,1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68],
+    H:[-1,1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81]};
+  const FMT = {L:1, M:0, Q:3, H:2};
+
+  const rawModules = v => { let r=(16*v+128)*v+64; if(v>=2){ const n=Math.floor(v/7)+2; r-=(25*n-10)*n-55; if(v>=7) r-=36; } return r; };
+  const dataCodewords = (v,e) => Math.floor(rawModules(v)/8) - ECC[e][v]*BLK[e][v];
+  const gmul = (x,y) => { let z=0; for(let i=7;i>=0;i--){ z=(z<<1)^((z>>>7)*0x11D); z^=((y>>>i)&1)*x; } return z; };
+  function rsDivisor(d){ const r=new Array(d).fill(0); r[d-1]=1; let root=1;
+    for(let i=0;i<d;i++){ for(let j=0;j<d;j++){ r[j]=gmul(r[j],root); if(j+1<d) r[j]^=r[j+1]; } root=gmul(root,2); } return r; }
+  function rsRemainder(data,div){ const r=new Array(div.length).fill(0);
+    for(const b of data){ const f=b^r.shift(); r.push(0); div.forEach((c,i)=>{ r[i]^=gmul(c,f); }); } return r; }
+
+  function encode(bytes, minEcl){
+    const order=["L","M","Q","H"];
+    const need = v => 4 + (v<=9?8:16) + bytes.length*8;
+    let v=1, e=minEcl||"M";
+    while(need(v) > dataCodewords(v,e)*8){ v++; if(v>40) throw new Error("De boodschap is te lang voor een QR-code. Maak ze korter."); }
+    for(const x of order.slice(order.indexOf(e)+1)) if(need(v) <= dataCodewords(v,x)*8) e=x;
+
+    // databits
+    const bits=[]; const put=(val,len)=>{ for(let i=len-1;i>=0;i--) bits.push((val>>>i)&1); };
+    put(4,4); put(bytes.length, v<=9?8:16); for(const b of bytes) put(b,8);
+    const cap = dataCodewords(v,e)*8;
+    put(0, Math.min(4, cap-bits.length)); put(0, (8-bits.length%8)%8);
+    for(let p=0xEC; bits.length<cap; p^=0xEC^0x11) put(p,8);
+    const data=[]; for(let i=0;i<bits.length;i+=8){ let x=0; for(let j=0;j<8;j++) x=(x<<1)|bits[i+j]; data.push(x); }
+
+    // foutcorrectie en verweven
+    const nb=BLK[e][v], el=ECC[e][v], raw=Math.floor(rawModules(v)/8);
+    const nShort=nb-raw%nb, shortLen=Math.floor(raw/nb), div=rsDivisor(el), blocks=[];
+    for(let i=0,k=0;i<nb;i++){ const d=data.slice(k, k+shortLen-el+(i<nShort?0:1)); k+=d.length;
+      const ecc=rsRemainder(d,div); if(i<nShort) d.push(0); blocks.push(d.concat(ecc)); }
+    const cw=[]; for(let i=0;i<blocks[0].length;i++) blocks.forEach((b,j)=>{ if(i!==shortLen-el || j>=nShort) cw.push(b[i]); });
+
+    // matrix
+    const size=v*4+17;
+    const M=Array.from({length:size},()=>new Array(size).fill(false));
+    const F=Array.from({length:size},()=>new Array(size).fill(false));
+    const set=(x,y,d)=>{ M[y][x]=d; F[y][x]=true; };
+    for(let i=0;i<size;i++){ set(6,i,i%2===0); set(i,6,i%2===0); }
+    const finder=(x,y)=>{ for(let dy=-4;dy<=4;dy++) for(let dx=-4;dx<=4;dx++){ const d=Math.max(Math.abs(dx),Math.abs(dy)), xx=x+dx, yy=y+dy;
+      if(xx>=0&&xx<size&&yy>=0&&yy<size) set(xx,yy, d!==2&&d!==4); } };
+    finder(3,3); finder(size-4,3); finder(3,size-4);
+    if(v>1){ const n=Math.floor(v/7)+2, step=Math.floor((v*8+n*3+5)/(n*4-4))*2, al=[6];
+      for(let i=n-1,p=size-7;i>=1;i--,p-=step) al[i]=p;
+      for(let i=0;i<n;i++) for(let j=0;j<n;j++){ if((i===0&&j===0)||(i===0&&j===n-1)||(i===n-1&&j===0)) continue;
+        for(let dy=-2;dy<=2;dy++) for(let dx=-2;dx<=2;dx++) set(al[i]+dx, al[j]+dy, Math.max(Math.abs(dx),Math.abs(dy))!==1); } }
+    const bit=(x,i)=>((x>>>i)&1)!==0;
+    function drawFormat(mask){ const d=(FMT[e]<<3)|mask; let r=d; for(let i=0;i<10;i++) r=(r<<1)^((r>>>9)*0x537);
+      const b=((d<<10)|r)^0x5412;
+      for(let i=0;i<=5;i++) set(8,i,bit(b,i));
+      set(8,7,bit(b,6)); set(8,8,bit(b,7)); set(7,8,bit(b,8));
+      for(let i=9;i<15;i++) set(14-i,8,bit(b,i));
+      for(let i=0;i<8;i++) set(size-1-i,8,bit(b,i));
+      for(let i=8;i<15;i++) set(8,size-15+i,bit(b,i));
+      set(8,size-8,true); }
+    drawFormat(0);
+    if(v>=7){ let r=v; for(let i=0;i<12;i++) r=(r<<1)^((r>>>11)*0x1F25); const b=(v<<12)|r;
+      for(let i=0;i<18;i++){ const c=bit(b,i), a=size-11+i%3, bb=Math.floor(i/3); set(a,bb,c); set(bb,a,c); } }
+
+    // codewoorden plaatsen
+    let idx=0;
+    for(let right=size-1; right>=1; right-=2){ if(right===6) right=5;
+      for(let vert=0; vert<size; vert++) for(let j=0;j<2;j++){ const x=right-j, up=((right+1)&2)===0, y=up?size-1-vert:vert;
+        if(!F[y][x] && idx<cw.length*8){ M[y][x]=bit(cw[idx>>>3], 7-(idx&7)); idx++; } } }
+
+    const maskFn=[(x,y)=>(x+y)%2===0,(x,y)=>y%2===0,(x,y)=>x%3===0,(x,y)=>(x+y)%3===0,
+      (x,y)=>(Math.floor(x/3)+Math.floor(y/2))%2===0,(x,y)=>x*y%2+x*y%3===0,
+      (x,y)=>(x*y%2+x*y%3)%2===0,(x,y)=>((x+y)%2+x*y%3)%2===0];
+    const applyMask=m=>{ for(let y=0;y<size;y++) for(let x=0;x<size;x++) if(!F[y][x] && maskFn[m](x,y)) M[y][x]=!M[y][x]; };
+    function penalty(){ let p=0, dark=0;
+      for(let a=0;a<2;a++) for(let i=0;i<size;i++){ let line="";
+        for(let j=0;j<size;j++) line += (a ? M[j][i] : M[i][j]) ? "1" : "0";
+        let run=1; for(let j=1;j<=size;j++){ if(j<size && line[j]===line[j-1]) run++; else { if(run>=5) p+=run-2; run=1; } }
+        const pad="0000"+line+"0000";
+        for(const pat of ["10111010000","00001011101"]){ let k=pad.indexOf(pat); while(k!==-1){ p+=40; k=pad.indexOf(pat,k+1); } } }
+      for(let y=0;y<size;y++) for(let x=0;x<size;x++){ if(M[y][x]) dark++;
+        if(x<size-1&&y<size-1){ const c=M[y][x]; if(c===M[y][x+1]&&c===M[y+1][x]&&c===M[y+1][x+1]) p+=3; } }
+      p += 10*Math.floor(Math.abs(dark*100/(size*size)-50)/5); return p; }
+    let best=0, bestP=Infinity;
+    for(let m=0;m<8;m++){ applyMask(m); drawFormat(m); const p=penalty(); if(p<bestP){ bestP=p; best=m; } applyMask(m); }
+    applyMask(best); drawFormat(best);
+    return {size, version:v, ecl:e, dark:(x,y)=>M[y][x]};
+  }
+  return {encode};
+})();
+
+/* =====================================================================
+   PAGINA
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const hash = location.hash.slice(1);
+
+if(hash){
+  /* ---------- ontgrendelen ---------- */
+  $("unlockView").classList.remove("hidden");
+  let payload = null;
+  try { payload = parsePayload(hash); } catch(e){}
+  if(!payload){
+    $("qText").textContent = "Deze link lijkt beschadigd of onvolledig.";
+    $("unlockForm").classList.add("hidden");
+  } else {
+    $("qText").textContent = payload.info.q;
+    if(payload.info.h){ $("hintArea").classList.remove("hidden"); $("hintText").textContent = payload.info.h; }
+    $("hintBtn").onclick = () => { $("hintText").classList.remove("hidden"); $("hintBtn").classList.add("hidden"); };
+    let tries = 0;
+    $("unlockForm").onsubmit = async ev => {
+      ev.preventDefault();
+      const a = $("answer").value;
+      if(!normalizeAnswer(a)) return;
+      $("unlockBtn").disabled = true; $("unlockStatus").className = "status"; $("unlockStatus").textContent = "Even controleren…";
+      let msg = null;
+      try { msg = await open(payload, a); } catch(e){ msg = null; }
+      $("unlockBtn").disabled = false;
+      if(msg !== null){
+        $("lockedPart").classList.add("hidden");
+        $("seal").textContent = "💖";
+        $("messageText").textContent = msg;
+        $("openPart").classList.remove("hidden");
+      } else {
+        tries++;
+        $("unlockStatus").className = "status err";
+        $("unlockStatus").textContent = tries < 3 ? "Dat klopt niet. Probeer opnieuw." : "Nog steeds niet. Denk er rustig over na, er is geen limiet.";
+        $("answer").select();
+      }
+    };
+    $("answer").focus();
+  }
+} else {
+  /* ---------- maken ---------- */
+  $("makeView").classList.remove("hidden");
+  const here = location.protocol.startsWith("http") ? location.origin + location.pathname : "";
+  $("mBase").value = here || localStorage.getItem("kaartje-base") || "";
+  const count = () => { const n = $("mMessage").value.length;
+    $("mCount").textContent = n + " tekens" + (n > 400 ? " · lange boodschap: de QR-code wordt fijn en moet groter gedrukt worden" : "");
+    $("mCount").className = "help" + (n > 400 ? " warn" : ""); };
+  $("mMessage").addEventListener("input", count); count();
+
+  let last = null;
+  $("makeForm").onsubmit = async ev => {
+    ev.preventDefault();
+    const st = $("makeStatus"); st.className = "status";
+    const message = $("mMessage").value, question = $("mQuestion").value.trim(), hint = $("mHint").value.trim();
+    const seen = new Set(), answers = [];
+    for(const line of $("mAnswers").value.split("\n")){ const n = normalizeAnswer(line); if(n && !seen.has(n)){ seen.add(n); answers.push(line); } }
+    let base = $("mBase").value.trim();
+    if(!answers.length){ st.className="status err"; st.textContent="Vul minstens één antwoord in (met letters of cijfers)."; return; }
+    if(answers.length > 10){ st.className="status err"; st.textContent="Maximaal 10 antwoorden."; return; }
+    if(!/^https?:\/\//i.test(base)){ st.className="status err"; st.textContent="Vul het webadres van je site in, beginnend met https://"; return; }
+    base = base.split("#")[0];
+    localStorage.setItem("kaartje-base", base);
+    $("makeBtn").disabled = true; st.textContent = "Bezig met versleutelen…";
+    try {
+      const link = base + "#" + await seal(message, question, hint, answers);
+      const qr = QR.encode(te.encode(link), "M");
+      last = {link, qr};
+      drawQr(qr);
+      $("outLink").value = link;
+      const cm = Math.max(2, Math.ceil((qr.size + 8) * 0.4) / 10);
+      $("facts").innerHTML =
+        "<b>" + (answers.length === 1 ? "Geldig antwoord" : "Geldige antwoorden") + ":</b> " + answers.map(a => "“" + esc(a.trim()) + "”").join(", ") + "<br>" +
+        "QR-code: " + qr.size + " × " + qr.size + " blokjes. <b>Druk ze minstens " + cm.toFixed(1).replace(".", ",") + " cm breed af</b>, in zwart op wit, met een witte rand errond." +
+        (qr.size > 85 ? "<br><span class='warn'>Dat is een fijne code. Een kortere boodschap of minder antwoorden geeft een grovere, makkelijker scanbare code.</span>" : "");
+      $("result").classList.remove("hidden");
+      st.textContent = "Klaar. Test de link zeker eens voor je het kaartje verstuurt.";
+      $("result").scrollIntoView({behavior:"smooth", block:"start"});
+    } catch(e){ st.className = "status err"; st.textContent = e.message; }
+    $("makeBtn").disabled = false;
+  };
+
+  function esc(s){ return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+  function drawQr(qr, scale){
+    const c = $("qr"), q = 4, s = scale || Math.max(4, Math.floor(480/(qr.size+8)));
+    c.width = c.height = (qr.size + q*2) * s;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0,0,c.width,c.height); g.fillStyle = "#000";
+    for(let y=0;y<qr.size;y++) for(let x=0;x<qr.size;x++) if(qr.dark(x,y)) g.fillRect((x+q)*s,(y+q)*s,s,s);
+    return c;
+  }
+  function download(name, url){ const a=document.createElement("a"); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); }
+  $("dlPng").onclick = () => { if(!last) return;
+    const c = document.createElement("canvas"), s = 20, q = 4, n = last.qr.size;
+    c.width = c.height = (n+q*2)*s; const g = c.getContext("2d");
+    g.fillStyle="#fff"; g.fillRect(0,0,c.width,c.height); g.fillStyle="#000";
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(last.qr.dark(x,y)) g.fillRect((x+q)*s,(y+q)*s,s,s);
+    download("geheim-kaartje-qr.png", c.toDataURL("image/png")); };
+  $("dlSvg").onclick = () => { if(!last) return;
+    const n = last.qr.size, q = 4; let d = "";
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(last.qr.dark(x,y)) d += "M"+(x+q)+","+(y+q)+"h1v1h-1z";
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+(n+q*2)+' '+(n+q*2)+'" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="'+d+'" fill="#000"/></svg>';
+    download("geheim-kaartje-qr.svg", URL.createObjectURL(new Blob([svg], {type:"image/svg+xml"}))); };
+  $("copyBtn").onclick = async () => { try { await navigator.clipboard.writeText($("outLink").value); $("copyBtn").textContent = "Gekopieerd ✓"; }
+    catch(e){ $("outLink").select(); document.execCommand("copy"); $("copyBtn").textContent = "Gekopieerd ✓"; }
+    setTimeout(() => $("copyBtn").textContent = "Kopieer link", 1800); };
+  $("testBtn").onclick = () => { if(last) window.open(last.link, "_blank", "noopener"); };
+}
+window.addEventListener("hashchange", () => location.reload());
+</script>
+</body>
+</html>
